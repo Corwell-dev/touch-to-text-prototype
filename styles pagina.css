@@ -1,0 +1,21 @@
+/* Configuración tipográfica base */
+body {
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+}
+
+/* Evita el desplazamiento de la página (scroll/zoom) al escribir con dedo o lápiz */
+#inkCanvas {
+    touch-action: none;
+    cursor: crosshair;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+/* Scrollbar discreto para la lista del diccionario personal */
+#dictionaryList::-webkit-scrollbar {
+    width: 4px;
+}
+#dictionaryList::-webkit-scrollbar-thumb {
+    background-color: #cbd5e1;
+    border-radius: 9999px;
+}

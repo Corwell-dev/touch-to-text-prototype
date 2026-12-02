@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Touch-to-Text | Sistema Edge Computing (PDR)</title>
+
+    <!-- Librerías externas (cacheadas por sw.js tras la primera carga) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    
+    <!-- Estilos locales -->
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body class="bg-slate-50 text-slate-800 font-sans min-h-screen flex flex-col">
+
+    <!-- MODAL DE CONSENTIMIENTO Y PRIVACIDAD (RNF-SEC-02) -->
+    <div id="consentModal" class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-200 flex flex-col gap-4">
+            <div class="flex items-center gap-3 text-indigo-600">
+                <i data-lucide="shield-check" class="w-7 h-7"></i>
+                <h2 class="text-lg font-bold text-slate-900">Privacidad y Procesamiento Edge</h2>
+            </div>
+            <p class="text-sm text-slate-600 leading-relaxed">
+                <strong>Touch-to-Text</strong> opera 100% de forma local en su navegador (<em>Offline-First</em>):
+            </p>
+            <ul class="text-xs text-slate-600 space-y-2 bg-slate-50 p-3.5 rounded-xl border border-slate-200">
+                <li>• <strong>Trazos Efímeros (RNF-SEC-01):</strong> Las coordenadas biométricas de escritura se eliminan de la memoria RAM inmediatamente tras convertirse a texto.</li>
+                <li>• <strong>Cifrado AES-256:</strong> Su perfil y diccionario personalizado se almacenan localmente en <em>IndexedDB</em> cifrados mediante Web Crypto API.</li>
+                <li>• <strong>Cero Nube:</strong> Ningún dato sale de este dispositivo.</li>
+            </ul>
+            <button id="acceptConsentBtn" class="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-sm rounded-xl transition-colors cursor-pointer">
+                Entendido y Aceptar
+            </button>
+        </div>
+    </div>
+
+    <!-- MODAL DE AUTENTICACIÓN LOCAL (RF-USR-01) -->
+    <div id="authModal" class="hidden fixed inset-0 z-40 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-xl border border-slate-200 flex flex-col gap-4">
+            <div class="flex items-center justify-between">
+                <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                    <i data-lucide="user-lock" class="w-4 h-4 text-indigo-600"></i>
+                    <span>Perfil Local (AES-256)</span>
+                </h2>
+                <button id="closeAuthModalBtn" class="text-slate-400 hover:text-slate-600 cursor-pointer">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+            <p class="text-xs text-slate-500">Inicie sesión o cree una cuenta local para cifrar y aislar su diccionario pasivo.</p>
+            <form id="authForm" class="flex flex-col gap-3">
+                <div>
+                    <label class="block text-xs font-medium text-slate-700 mb-1">Correo electrónico</label>
+                    <input type="email" id="authEmail" required placeholder="usuario@uneg.edu.ve" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:border-indigo-500">
+                </div>
+                <div>
+                    <label class="block text-xs font-medium text-slate-700 mb-1">Contraseña (Llave de cifrado)</label>
+                    <input type="password" id="authPassword" required minlength="4" placeholder="••••••••" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:border-indigo-500">
+                </div>
+                <button type="submit" class="mt-1 w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-sm rounded-xl transition-colors cursor-pointer">
+                    Acceder / Registrar Perfil
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <!-- HEADER Y BARRA DE ESTADO EDGE -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+        <div class="max-w-5xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5">
+                <div class="w-8 h-8 rounded-lg bg-indigo-600 text-white flex items-center justify-center">
+                    <i data-lucide="pen-tool" class="w-4 h-4"></i>
+                </div>
+                <div>
+                    <h1 class="text-sm sm:text-base font-bold text-slate-900 leading-tight">Touch-to-Text</h1>
+                    <span class="text-[10px] font-medium text-slate-500 block">Edge Offline-First • AES-256</span>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2">
+                <!-- Indicador de Red / Offline (RNF-PER-02) -->
+                <span id="networkBadge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
+                    <span id="networkDot" class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                    <span id="networkText">Iniciando Edge...</span>
+                </span>
+
+                <!-- Selector Multiidioma ES / EN (RF-LAN-01) -->
+                <select id="langSelector" title="Idioma de reconocimiento" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 border border-slate-200 text-slate-700 cursor-pointer focus:outline-none">
+                    <option value="spa">🇪🇸 Español (ES)</option>
+                    <option value="eng">🇺🇸 English (EN)</option>
+                </select>
+
+                <!-- Botón Usuario / Sesión (RF-USR-01) -->
+                <button id="userSessionBtn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 transition-colors cursor-pointer">
+                    <i data-lucide="user" class="w-3.5 h-3.5"></i>
+                    <span id="userSessionLabel">Invitado</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <div id="toastContainer" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- CONTENIDO PRINCIPAL -->
+    <main class="flex-1 max-w-5xl w-full mx-auto p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-3 gap-5">
+
+        <!-- COLUMNA IZQUIERDA (2/3): LIENZO + ACCESIBILIDAD + RESULTADO -->
+        <div class="lg:col-span-2 flex flex-col gap-5">
+
+            <!-- PANEL DE ACCESIBILIDAD MOTRIZ (RF-ACC-01, RF-ACC-02, RNF-CAL-02) -->
+            <section class="bg-white rounded-2xl border border-slate-200 shadow-sm p-3.5 flex flex-wrap items-center justify-between gap-3">
+                <div class="flex flex-wrap items-center gap-3">
+                    <label class="inline-flex items-center gap-2 cursor-pointer select-none">
+                        <input type="checkbox" id="kalmanToggle" checked class="w-4 h-4 accent-indigo-600 rounded cursor-pointer">
+                        <span class="text-xs font-semibold text-slate-800 flex items-center gap-1">
+                            <i data-lucide="activity" class="w-3.5 h-3.5 text-indigo-600"></i>
+                            Filtro Kalman
+                        </span>
+                    </label>
+
+                    <label class="inline-flex items-center gap-2 cursor-pointer select-none" title="Simula temblor esencial (Parkinson) para validar el Filtro de Kalman">
+                        <input type="checkbox" id="tremorSimToggle" class="w-4 h-4 accent-amber-600 rounded cursor-pointer">
+                        <span class="text-xs font-medium text-amber-700">Simular Temblor</span>
+                    </label>
+                </div>
+
+                <div class="flex items-center gap-3">
+                    <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                        <input type="checkbox" id="ttsToggle" class="w-4 h-4 accent-indigo-600 rounded cursor-pointer">
+                        <span class="text-xs font-medium text-slate-700 flex items-center gap-1">
+                            <i data-lucide="volume-2" class="w-3.5 h-3.5 text-slate-500"></i>
+                            TTS Voz
+                        </span>
+                    </label>
+
+                    <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                        <input type="checkbox" id="hapticToggle" checked class="w-4 h-4 accent-indigo-600 rounded cursor-pointer">
+                        <span class="text-xs font-medium text-slate-700 flex items-center gap-1">
+                            <i data-lucide="smartphone-nfc" class="w-3.5 h-3.5 text-slate-500"></i>
+                            Háptica
+                        </span>
+                    </label>
+                </div>
+            </section>
+
+            <!-- SECCIÓN DE LIENZO DE CAPTURA (RF-01, RF-02) -->
+            <section class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
+                <div class="px-3.5 py-2.5 bg-slate-50/80 border-b border-slate-200 flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-3 text-xs text-slate-500">
+                        <span><strong id="strokeCountDisplay" class="font-semibold text-slate-700">0</strong> trazos en RAM</span>
+                        <span id="latencyBadge" class="hidden px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 font-mono text-[11px]">0 ms</span>
+                    </div>
+
+                    <div class="flex items-center gap-1.5">
+                        <button type="button" id="undoBtn" disabled class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-medium bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 disabled:opacity-40 transition-colors cursor-pointer">
+                            <i data-lucide="undo-2" class="w-3.5 h-3.5"></i>
+                            <span>Deshacer</span>
+                        </button>
+                        <button type="button" id="clearCanvasBtn" disabled class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-medium bg-white border border-slate-200 text-rose-600 hover:bg-rose-50 disabled:opacity-40 transition-colors cursor-pointer">
+                            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                            <span>Limpiar</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="relative bg-white">
+                    <div id="canvasPlaceholder" class="absolute inset-0 pointer-events-none flex flex-col items-center justify-center p-4 text-center transition-opacity duration-200">
+                        <p class="text-slate-400 text-sm font-medium">Escriba en molde o cursiva. Se convertirá automáticamente al levantar el dedo.</p>
+                    </div>
+                    <div id="canvasWrapper" class="w-full h-[270px] sm:h-[310px] bg-white">
+                        <canvas id="inkCanvas" class="w-full h-full block"></canvas>
+                    </div>
+                </div>
+
+                <div class="px-4 py-2.5 bg-slate-50/80 border-t border-slate-200 flex items-center justify-between">
+                    <span class="text-[11px] text-slate-500 flex items-center gap-1.5">
+                        <i data-lucide="zap" class="w-3.5 h-3.5 text-amber-500"></i>
+                        Auto-conversión activa (purga trazos tras digitalizar)
+                    </span>
+                    <button type="button" id="convertBtn" class="inline-flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs px-4 py-2 rounded-xl shadow-xs transition-all cursor-pointer disabled:opacity-50">
+                        <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+                        <span>Forzar Conversión</span>
+                    </button>
+                </div>
+            </section>
+
+            <!-- SECCIÓN DE TEXTO RECONOCIDO Y APRENDIZAJE PASIVO (RF-DIC-01) -->
+            <section class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
+                <div class="px-4 py-3 bg-slate-50/80 border-b border-slate-200 flex items-center justify-between">
+                    <h2 class="text-sm font-semibold text-slate-800 flex items-center gap-2">
+                        <i data-lucide="file-text" class="w-4 h-4 text-indigo-600"></i>
+                        <span>Texto Digitalizado</span>
+                    </h2>
+
+                    <div id="loadingIndicator" class="hidden items-center gap-2 text-xs font-medium text-indigo-600">
+                        <span class="w-2 h-2 rounded-full bg-indigo-600 animate-ping"></span>
+                        <span id="loadingText">Procesando Edge...</span>
+                    </div>
+                </div>
+
+                <div class="p-4 flex flex-col gap-3">
+                    <div id="suggestionBar" class="hidden items-center gap-2 text-xs bg-indigo-50/70 px-3 py-2 rounded-xl border border-indigo-100">
+                        <span class="text-indigo-700 font-medium">Sugerencia de diccionario:</span>
+                        <button type="button" id="applySuggestionBtn" class="px-2.5 py-0.5 bg-indigo-600 text-white font-semibold rounded-lg hover:bg-indigo-700 cursor-pointer"></button>
+                    </div>
+
+                    <textarea id="recognizedTextOutput" rows="3" placeholder="El texto aparecerá aquí automáticamente..." class="w-full resize-y rounded-xl border border-slate-200 bg-slate-50/50 p-3.5 text-slate-800 text-base leading-relaxed focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 transition-all"></textarea>
+
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <button type="button" id="learnCorrectionBtn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 transition-colors cursor-pointer" title="Registrar corrección manual para aprendizaje pasivo (RF-DIC-01)">
+                            <i data-lucide="brain" class="w-3.5 h-3.5"></i>
+                            <span>Confirmar Corrección (Aprendizaje)</span>
+                        </button>
+
+                        <div class="flex items-center gap-2">
+                            <button type="button" id="speakNowBtn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors cursor-pointer">
+                                <i data-lucide="volume-2" class="w-3.5 h-3.5"></i>
+                                <span>Leer</span>
+                            </button>
+                            <button type="button" id="copyTextBtn" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-900 text-white transition-colors cursor-pointer">
+                                <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                                <span>Copiar</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <!-- COLUMNA DERECHA (1/3): PANEL DE DICCIONARIO Y MÉTRICAS KPI -->
+        <aside class="flex flex-col gap-5">
+
+            <!-- PANEL DE ADMINISTRACIÓN DE DICCIONARIO (RF-DIC-01, RF-DIC-02) -->
+            <section class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 flex flex-col gap-3">
+                <div class="flex items-center justify-between">
+                    <h2 class="text-sm font-bold text-slate-800 flex items-center gap-2">
+                        <i data-lucide="book-a" class="w-4 h-4 text-indigo-600"></i>
+                        <span>Diccionario Personal</span>
+                    </h2>
+                    <span class="text-[10px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-600">AES-256</span>
+                </div>
+                <p class="text-xs text-slate-500">
+                    Añada términos técnicos prioritarios o corrija palabras 2 veces para aprendizaje automático.
+                </p>
+
+                <form id="addWordForm" class="flex gap-1.5">
+                    <input type="text" id="newDictWordInput" placeholder="Ej. Electrocardiograma" required class="flex-1 min-w-0 px-3 py-1.5 text-xs rounded-xl border border-slate-300 focus:outline-none focus:border-indigo-500">
+                    <button type="submit" class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-xl cursor-pointer">
+                        Añadir
+                    </button>
+                </form>
+
+                <div id="dictionaryList" class="max-h-52 overflow-y-auto flex flex-wrap gap-1.5 pt-1"></div>
+            </section>
+
+            <!-- TELEMETRÍA EN VIVO DE KPIs DEL PDR -->
+            <section class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 flex flex-col gap-3">
+                <h2 class="text-sm font-bold text-slate-800 flex items-center gap-2">
+                    <i data-lucide="gauge" class="w-4 h-4 text-indigo-600"></i>
+                    <span>Métricas Edge (PDR)</span>
+                </h2>
+                <div class="grid grid-cols-2 gap-2.5 text-xs">
+                    <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                        <span class="text-slate-500 block text-[11px]">Última Latencia</span>
+                        <strong id="kpiLatency" class="text-sm font-bold text-slate-900">-- ms</strong>
+                        <span class="text-[10px] text-emerald-600 block">Meta: &lt; 100ms</span>
+                    </div>
+                    <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                        <span class="text-slate-500 block text-[11px]">Costo Servidor</span>
+                        <strong class="text-sm font-bold text-slate-900">$0.00</strong>
+                        <span class="text-[10px] text-emerald-600 block">100% Navegador</span>
+                    </div>
+                </div>
+                <div class="text-[11px] text-slate-500 bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+                    <strong>Estado RAM Biométrica:</strong> <span id="ramStatusText" class="text-emerald-700 font-medium">Limpia (0 coordenadas retenidas)</span>
+                </div>
+            </section>
+
+        </aside>
+    </main>
+
+    <!-- Lógica modular de la aplicación -->
+    <script src="app.js"></script>
+</body>
+</html>
