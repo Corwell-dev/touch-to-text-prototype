@@ -4,7 +4,9 @@
  */
 
 // Inicializar iconos de Lucide
-lucide.createIcons();
+if (typeof lucide !== 'undefined') {
+    lucide.createIcons();
+}
 
 // Registro de Service Worker para operatividad 100% Offline (RNF-PER-02)
 if ('serviceWorker' in navigator) {
@@ -627,17 +629,36 @@ document.getElementById('copyTextBtn').addEventListener('click', () => {
     showToast('Texto copiado al portapapeles', 'success');
 });
 
+// 1. Eventos inmediatos de interfaz (no dependen de red ni de carga de IA)
 document.getElementById('acceptConsentBtn').addEventListener('click', () => {
     document.getElementById('consentModal').classList.add('hidden');
 });
 
-// Arranque inicial
+document.getElementById('closeAuthModalBtn').addEventListener('click', () => {
+    document.getElementById('authModal').classList.add('hidden');
+});
+
+// 2. Arranque seguro y tolerante a fallos sin conexión
 window.addEventListener('resize', resizeCanvas);
 window.addEventListener('load', async () => {
     resizeCanvas();
-    await CryptoStorage.init();
-    const guestData = await CryptoStorage.loadProfile(state.user.id, state.user.password).catch(() => null);
-    if (guestData) state.dictionary = guestData;
-    renderDictionaryUI();
-    await initEdgeWorker('spa');
+    if (typeof lucide !== 'undefined') {
+        lucide.createIcons();
+    }
+    try {
+        await CryptoStorage.init();
+        const guestData = await CryptoStorage.loadProfile(state.user.id, state.user.password).catch(() => null);
+        if (guestData) state.dictionary = guestData;
+        renderDictionaryUI();
+    } catch (err) {
+        console.warn('Error inicializando almacenamiento local:', err);
+    }
+
+    try {
+        await initEdgeWorker('spa');
+    } catch (err) {
+        const text = document.getElementById('networkText');
+        if (text) text.textContent = 'Offline (Requiere 1ra carga)';
+        showToast('Conecte internet una primera vez para guardar el modelo IA en caché.', 'error');
+    }
 });

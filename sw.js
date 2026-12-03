@@ -1,4 +1,4 @@
-const CACHE_NAME = 'touch-to-text-edge-v1';
+const CACHE_NAME = 'touch-to-text-edge-v2';
 const CORE_ASSETS = [
     './',
     './index.html',
